@@ -923,7 +923,7 @@ class TestAdminUserPasswordUpdate:
 class TestAdminSyncCwaUsersEndpoint:
     """Tests for POST /api/admin/users/sync-cwa."""
 
-    def test_sync_cwa_users_links_by_email_and_avoids_username_overwrite(
+    def test_sync_cwa_users_links_by_email_and_syncs_username(
         self,
         admin_client,
         user_db,
@@ -986,7 +986,7 @@ class TestAdminSyncCwaUsersEndpoint:
 
         alice_linked = user_db.get_user(user_id=local_email_match["id"])
         assert alice_linked is not None
-        assert alice_linked["username"] == "alice_local"
+        assert alice_linked["username"] == "alice"
         assert alice_linked["auth_source"] == "cwa"
         assert alice_linked["role"] == "admin"
         assert alice_linked["email"] == "alice@example.com"

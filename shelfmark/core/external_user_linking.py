@@ -108,12 +108,15 @@ def _build_updates(
     auth_source: str,
     role: str,
     sync_role: bool,
+    username: str | None | object = UNSET,
     email: str | None | object,
     display_name: str | None | object,
     subject_field: str | None,
     subject: str | None,
 ) -> dict[str, Any]:
     updates: dict[str, Any] = {"auth_source": auth_source}
+    if username is not UNSET:
+        updates["username"] = _normalize_username(username)
     if sync_role:
         updates["role"] = _normalize_role(role)
     if email is not UNSET:
@@ -185,6 +188,27 @@ def _resolve_create_username(
     return _next_suffix_username(user_db, alias_base), None, "username_collision_alias"
 
 
+def _resolve_sync_username(
+    user_db: UserDB,
+    *,
+    matched_id: int,
+    requested_username: str,
+    alias_suffix: str,
+) -> str:
+    """Resolve the effective username to write when syncing an external rename.
+
+    Adopts the external (requested) username only when it is free or already owned
+    by the matched local user. If another local user holds the requested name, a
+    collision-safe suffix is appended so a rename never clobbers an unrelated
+    user's identity.
+    """
+    requested = _normalize_username(requested_username)
+    owned_by = user_db.get_user(username=requested)
+    if owned_by is None or int(owned_by.get("id") or 0) == matched_id:
+        return requested
+    return _next_suffix_username(user_db, f"{requested}{alias_suffix}")
+
+
 def upsert_external_user(
     user_db: UserDB,
     *,
@@ -197,6 +221,7 @@ def upsert_external_user(
     subject: str | None = None,
     allow_email_link: bool = False,
     sync_role: bool = True,
+    sync_username: bool = False,
     allow_create: bool = True,
     collision_strategy: CollisionStrategy = "takeover",
     alias_suffix: str | None = None,
@@ -233,12 +258,21 @@ def upsert_external_user(
         auth_source=auth_source,
         role=normalized_role,
         sync_role=sync_role,
+        username=normalized_username if sync_username else UNSET,
         email=normalized_email if email is not UNSET else UNSET,
         display_name=normalized_display_name if display_name is not UNSET else UNSET,
         subject_field=subject_field,
         subject=subject,
     )
     if matched is not None:
+        if sync_username:
+            resolved_username = _resolve_sync_username(
+                user_db,
+                matched_id=int(matched["id"]),
+                requested_username=normalized_username,
+                alias_suffix=alias_suffix or f"__{auth_source}",
+            )
+            updates = {**updates, "username": resolved_username}
         user_db.update_user(matched["id"], **updates)
         mapped = user_db.get_user(user_id=matched["id"]) or matched
         logger.info(

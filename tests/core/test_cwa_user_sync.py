@@ -34,7 +34,7 @@ def test_upsert_links_existing_user_by_unique_email(user_db):
 
     assert action == "updated"
     assert user["id"] == existing["id"]
-    assert user["username"] == "local_admin"
+    assert user["username"] == "admin"
     assert user["auth_source"] == "cwa"
     assert user["role"] == "user"
 
@@ -93,6 +93,57 @@ def test_upsert_updates_existing_cwa_user_by_username_before_email(user_db):
     assert user["auth_source"] == "cwa"
     assert user["email"] == "new@example.com"
     assert user["role"] == "admin"
+
+
+def test_upsert_syncs_username_on_email_rename(user_db):
+    """Renaming a CWA user must refresh the linked Shelfmark username (#1197)."""
+    user_db.create_user(
+        username="reader",
+        email="reader@example.com",
+        role="user",
+        auth_source="cwa",
+    )
+
+    user, action = upsert_cwa_user(
+        user_db,
+        cwa_username="reader_new",
+        cwa_email="reader@example.com",
+        role="user",
+    )
+
+    assert action == "updated"
+    assert user["username"] == "reader_new"
+
+
+def test_upsert_syncs_username_with_collision_suffix(user_db):
+    """A rename colliding with another user must not clobber the other user (#1197)."""
+    linked = user_db.create_user(
+        username="reader",
+        email="reader@example.com",
+        role="user",
+        auth_source="cwa",
+    )
+    other = user_db.create_user(
+        username="reader_new",
+        email="other@example.com",
+        role="user",
+        auth_source="builtin",
+    )
+
+    user, action = upsert_cwa_user(
+        user_db,
+        cwa_username="reader_new",
+        cwa_email="reader@example.com",
+        role="user",
+    )
+
+    assert action == "updated"
+    assert user["id"] == linked["id"]
+    assert user["username"] == "reader_new__cwa"
+
+    other_after = user_db.get_user(user_id=other["id"])
+    assert other_after is not None
+    assert other_after["username"] == "reader_new"
 
 
 def test_sync_prunes_cwa_users_missing_from_source(user_db):
